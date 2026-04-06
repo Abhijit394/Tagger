@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ASR Annotator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0e1117; --bg2: #131720; --bg3: #161c27;
+    --border: #1e2638; --input: #141923;
+    --fg: #e8eaf0; --muted: #6b7a99;
+    --violet: #7c5cfc; --violet2: #6144e0;
+    --green: #22c55e; --green2: #16a34a;
+    --red: #ef4444; --red2: #b91c1c;
+    --amber: #f59e0b; --amber2: #b45309;
+    --blue: #3b82f6; --blue2: #1d4ed8;
+    --radius: 6px;
+  }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 13px; }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* Top bar */
+  #topbar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #0a0d13; border-bottom: 1px solid var(--border); }
+  #logo { color: var(--violet); font-weight: 800; font-size: 12px; letter-spacing: 1px; flex-shrink: 0; }
+  #url-input { flex: 1; padding: 4px 8px; border-radius: var(--radius); background: var(--input); color: var(--fg); border: 1px solid var(--border); outline: none; font-family: monospace; font-size: 12px; }
+  #url-input:focus { border-color: var(--violet); }
+  .btn { padding: 4px 10px; border-radius: var(--radius); border: none; cursor: pointer; font-size: 12px; font-weight: 600; transition: opacity .15s, filter .15s; }
+  .btn:hover { filter: brightness(1.15); }
+  .btn:active { filter: brightness(0.9); }
+  .btn-violet { background: var(--violet); color: #fff; }
+  .btn-gray { background: #1e2638; color: var(--muted); }
+  .btn-sm { padding: 4px 7px; font-size: 13px; }
+
+  /* Status bar */
+  #statusbar { display: flex; align-items: center; justify-content: space-between; padding: 3px 10px; background: #0b0e16; border-bottom: 1px solid var(--border); font-size: 11px; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
+  .dot-green { background: var(--green); }
+  .dot-red { background: var(--red); }
+  .dot-blue { background: var(--blue); }
+  .dot-amber { background: var(--amber); }
+  .dot-purple { background: var(--violet); }
+  .dot-gray { background: var(--muted); }
+  #stats { color: var(--muted); }
+  #stats span { color: var(--fg); font-weight: 700; }
+
+  /* Iframe */
+  #frame-wrap { flex: 1; overflow: hidden; min-height: 0; }
+  #main-frame { width: 100%; height: 100%; border: none; display: block; }
+
+  /* Bottom panel */
+  #panel { flex-shrink: 0; background: var(--bg3); border-top: 1px solid var(--border); padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; }
+
+  /* Transcript row */
+  #transcript-row { display: flex; gap: 6px; align-items: flex-start; }
+  #transcript { flex: 1; padding: 6px 8px; border-radius: var(--radius); background: var(--input); color: var(--fg); border: 1px solid var(--border); outline: none; font-family: monospace; font-size: 12px; line-height: 1.5; resize: vertical; min-height: 58px; }
+  #transcript:focus { border-color: var(--violet); }
+  #transcript-btns { display: flex; flex-direction: column; gap: 4px; }
+
+  /* AI row */
+  #ai-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .btn-violet-ai { background: var(--violet2); color: #fff; }
+  .btn-blue-ai { background: var(--blue2); color: #fff; }
+  .btn-learn { background: #1e2638; color: var(--violet); }
+  .spacer { flex: 1; }
+  .toggle-group { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+  .toggle-wrap { position: relative; width: 32px; height: 17px; }
+  .toggle-wrap input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider { position: absolute; inset: 0; background: var(--border); border-radius: 17px; cursor: pointer; transition: background .2s; }
+  .toggle-slider::before { content: ''; position: absolute; height: 13px; width: 13px; left: 2px; bottom: 2px; background: #fff; border-radius: 50%; transition: transform .2s; }
+  .toggle-wrap input:checked + .toggle-slider { background: var(--violet); }
+  .toggle-wrap input:checked + .toggle-slider::before { transform: translateX(15px); }
+  .toggle-wrap.green input:checked + .toggle-slider { background: var(--green2); }
+
+  /* Action row */
+  #action-row { display: flex; gap: 5px; }
+  .btn-submit { background: var(--green2); color: #fff; flex: 1; font-weight: 700; }
+  .btn-invalid { background: var(--red2); color: #fff; flex: 1; font-weight: 700; }
+  .btn-issue { background: var(--amber2); color: #fff; flex: 1; font-weight: 700; }
+
+  /* Action status */
+  #action-status { font-size: 11px; }
+  #action-status.green { color: var(--green); }
+  #action-status.red { color: var(--red); }
+  #action-status.amber { color: var(--amber); }
+  #action-status.blue { color: var(--blue); }
+  #action-status.purple { color: var(--violet); }
+  #action-status.gray { color: var(--muted); }
+
+  /* Settings modal */
+  #modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.75); z-index: 100; align-items: center; justify-content: center; }
+  #modal-overlay.open { display: flex; }
+  #modal { background: #161c27; border: 1px solid var(--border); border-radius: 10px; padding: 22px 22px 18px; width: 420px; max-width: 95vw; }
+  #modal h2 { font-size: 14px; font-weight: 700; margin-bottom: 16px; display: flex; justify-content: space-between; }
+  #modal h2 button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 20px; line-height: 1; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+  .field label.v { color: var(--violet); }
+  .field label.b { color: var(--blue); }
+  .field label a { color: var(--muted); font-weight: 400; margin-left: 6px; font-size: 10px; }
+  .field input, .field select { width: 100%; padding: 6px 8px; border-radius: var(--radius); background: var(--input); color: var(--fg); border: 1px solid var(--border); outline: none; font-family: monospace; font-size: 12px; }
+  .field input:focus, .field select:focus { border-color: var(--violet); }
+  .learn-row { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--border); margin-bottom: 12px; }
+  .learn-row .info { font-size: 11px; color: var(--muted); }
+  .learn-row .info strong { color: var(--fg); }
+  .btn-save { width: 100%; padding: 8px; border-radius: var(--radius); background: var(--violet); color: #fff; border: none; cursor: pointer; font-size: 13px; font-weight: 700; transition: background .2s; }
+  .btn-save:hover { background: var(--violet2); }
+  .btn-save.saved { background: var(--green2); }
+  .btn-clear-learn { padding: 4px 10px; border-radius: var(--radius); background: rgba(239,68,68,.15); color: var(--red); border: none; cursor: pointer; font-size: 11px; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  .loading { animation: pulse 1s infinite; }
+
+  /* scrollbars */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Top bar -->
+  <div id="topbar">
+    <div id="logo">ASR</div>
+    <input id="url-input" type="text" value="https://tagger-india.aibotplatform.com/login" placeholder="https://..." />
+    <button class="btn btn-violet btn-sm" onclick="navigate()">Go</button>
+    <button class="btn btn-gray btn-sm" onclick="reloadFrame()" title="Reload">↺</button>
+    <button class="btn btn-gray btn-sm" onclick="toggleFrame()" id="toggle-frame-btn" title="Toggle">▲</button>
+    <button class="btn btn-gray btn-sm" onclick="openSettings()" title="Settings">⚙</button>
+  </div>
+
+  <!-- Status bar -->
+  <div id="statusbar">
+    <div id="page-status"><span class="dot dot-gray" id="status-dot"></span><span id="status-text">Ready</span></div>
+    <div id="stats">Completed: <span id="count">0</span> &nbsp;|&nbsp; Today: <span id="usage-today">0</span> AI fixes</div>
+  </div>
+
+  <!-- Iframe -->
+  <div id="frame-wrap">
+    <iframe id="main-frame" src="https://tagger-india.aibotplatform.com/login" onload="onFrameLoad()" title="Annotation Site"
+      allow="microphone; camera"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads">
+    </iframe>
+  </div>
+
+  <!-- Bottom panel -->
+  <div id="panel">
+    <!-- Transcript -->
+    <div id="transcript-row">
+      <textarea id="transcript" rows="3" placeholder="Paste or type transcript here..." oninput="onTranscriptInput(this.value)"></textarea>
+      <div id="transcript-btns">
+        <button class="btn btn-gray" onclick="copyTranscript()">Copy</button>
+        <button class="btn btn-gray" id="undo-btn" onclick="doUndo()" disabled>Undo</button>
+        <button class="btn btn-gray" style="color:var(--red)" onclick="clearTranscript()">Clear</button>
+      </div>
+    </div>
+
+    <!-- AI row -->
+    <div id="ai-row">
+      <button class="btn btn-violet-ai" id="groq-btn" onclick="runAIFix('groq')">✦ AI Fix — Groq</button>
+      <button class="btn btn-blue-ai" id="gemini-btn" onclick="runAIFix('gemini')">✦ AI Fix — Gemini</button>
+      <button class="btn btn-learn" onclick="learnEdit()">Learn Edit</button>
+      <div class="spacer"></div>
+      <label class="toggle-group">
+        <span>Auto AI</span>
+        <span class="toggle-wrap">
+          <input type="checkbox" id="auto-ai" />
+          <span class="toggle-slider"></span>
+        </span>
+      </label>
+      <label class="toggle-group">
+        <span>Auto Submit</span>
+        <span class="toggle-wrap green">
+          <input type="checkbox" id="auto-submit" />
+          <span class="toggle-slider"></span>
+        </span>
+      </label>
+    </div>
+
+    <!-- Action buttons -->
+    <div id="action-row">
+      <button class="btn btn-submit" onclick="doSubmit()">Submit</button>
+      <button class="btn btn-invalid" onclick="doInvalid()">Invalid</button>
+      <button class="btn btn-issue" onclick="doIssue()">Issue</button>
+    </div>
+
+    <!-- Action status -->
+    <div id="action-status" class="gray">● No action yet</div>
+  </div>
+</div>
+
+<!-- Settings modal -->
+<div id="modal-overlay" onclick="maybeCloseModal(event)">
+  <div id="modal">
+    <h2>Settings <button onclick="closeSettings()">×</button></h2>
+    <div class="field">
+      <label class="v">Groq API Key <a href="https://console.groq.com" target="_blank">Get free key →</a></label>
+      <input type="password" id="groq-key" placeholder="gsk_..." />
+    </div>
+    <div class="field">
+      <label class="v">Groq Model</label>
+      <select id="groq-model">
+        <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option>
+        <option value="llama-3.1-70b-versatile">llama-3.1-70b-versatile</option>
+        <option value="mixtral-8x7b-32768">mixtral-8x7b-32768</option>
+        <option value="gemma2-9b-it">gemma2-9b-it</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="b">Gemini API Key <a href="https://aistudio.google.com/apikey" target="_blank">Get free key (1M tokens/day) →</a></label>
+      <input type="password" id="gemini-key" placeholder="AIza..." />
+    </div>
+    <div class="learn-row">
+      <div class="info"><strong id="error-count">0</strong> AI correction(s) stored</div>
+      <button class="btn-clear-learn" onclick="clearLearning()">Clear Learning</button>
+    </div>
+    <button class="btn-save" id="save-btn" onclick="saveSettings()">Save Settings</button>
+  </div>
+</div>
+
+<script>
+const K_GROQ = 'asr_groq_key', K_GEMINI = 'asr_gemini_key';
+const K_ERRORS = 'asr_ai_errors', K_USAGE = 'asr_ai_usage', K_MODEL = 'asr_groq_model';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+
+let processed = 0, undoStack = [], aiLoading = false, frameVisible = true;
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+function ls(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }
+function lss(k, v) { try { localStorage.setItem(k, v); } catch {} }
+
+function loadErrors() {
+  try { return JSON.parse(ls(K_ERRORS) || '[]'); } catch { return []; }
+}
+
+function getTranscript() { return document.getElementById('transcript').value; }
+function setTranscript(v) {
+  document.getElementById('transcript').value = v;
+  document.getElementById('undo-btn').disabled = undoStack.length === 0;
+}
+
+function setStatus(txt, cls) {
+  const dot = document.getElementById('status-dot');
+  document.getElementById('status-text').textContent = txt;
+  dot.className = 'dot dot-' + cls;
+}
+
+function setAction(txt, cls) {
+  const el = document.getElementById('action-status');
+  el.textContent = '● ' + txt;
+  el.className = cls;
+}
+
+function incUsage() {
+  const today = new Date().toISOString().split('T')[0];
+  let d = {}; try { d = JSON.parse(ls(K_USAGE) || '{}'); } catch {}
+  const count = d.date === today ? (d.count || 0) : 0;
+  lss(K_USAGE, JSON.stringify({ date: today, count: count + 1 }));
+  document.getElementById('usage-today').textContent = count + 1;
+}
+
+function loadUsage() {
+  const today = new Date().toISOString().split('T')[0];
+  let d = {}; try { d = JSON.parse(ls(K_USAGE) || '{}'); } catch {}
+  return d.date === today ? (d.count || 0) : 0;
+}
+
+// ── iframe ────────────────────────────────────────────────────────────────────
+function onFrameLoad() { setStatus('Page loaded', 'green'); }
+
+function navigate() {
+  let url = document.getElementById('url-input').value.trim();
+  if (!url) return;
+  if (!url.startsWith('http')) url = 'https://' + url;
+  document.getElementById('url-input').value = url;
+  document.getElementById('main-frame').src = url;
+  setStatus('Loading...', 'blue');
+}
+
+function reloadFrame() {
+  const f = document.getElementById('main-frame');
+  f.src = f.src;
+  setStatus('Reloading...', 'blue');
+}
+
+function toggleFrame() {
+  frameVisible = !frameVisible;
+  document.getElementById('frame-wrap').style.display = frameVisible ? '' : 'none';
+  document.getElementById('toggle-frame-btn').textContent = frameVisible ? '▲' : '▼';
+}
+
+document.getElementById('url-input').addEventListener('keydown', e => { if (e.key === 'Enter') navigate(); });
+
+// ── transcript ────────────────────────────────────────────────────────────────
+let autoAITimer = null;
+function onTranscriptInput(val) {
+  if (document.getElementById('auto-ai').checked && val.trim()) {
+    clearTimeout(autoAITimer);
+    autoAITimer = setTimeout(() => runAIFix('groq'), 1200);
+  }
+}
+
+function pushUndo() {
+  const cur = getTranscript();
+  undoStack.push(cur);
+  if (undoStack.length > 20) undoStack.shift();
+  document.getElementById('undo-btn').disabled = false;
+}
+
+function doUndo() {
+  if (!undoStack.length) return;
+  setTranscript(undoStack.pop());
+  setAction('Undone', 'amber');
+  document.getElementById('undo-btn').disabled = undoStack.length === 0;
+}
+
+function copyTranscript() {
+  const t = getTranscript();
+  if (!t) return;
+  navigator.clipboard.writeText(t).then(() => setAction('Copied to clipboard', 'green'));
+}
+
+function clearTranscript() {
+  pushUndo();
+  setTranscript('');
+  setAction('Cleared', 'amber');
+}
+
+// ── AI ────────────────────────────────────────────────────────────────────────
+function buildPrompt(text) {
+  const errors = loadErrors();
+  const ctx = errors.length
+    ? '\n\nKnown corrections:\n' + errors.slice(-10).map(e => `- "${e.aiWrote}" → "${e.userCorrect}"`).join('\n')
+    : '';
+  return `Fix punctuation, capitalization, and speech-recognition errors. Return ONLY the corrected transcript.${ctx}\n\nTranscript:\n${text}`;
+}
+
+async function runAIFix(provider) {
+  const text = getTranscript();
+  if (!text.trim()) { setAction('Nothing to fix — transcript is empty', 'amber'); return; }
+  if (aiLoading) return;
+  aiLoading = true;
+  const lbl = provider === 'groq' ? 'Groq' : 'Gemini';
+  setAction('AI Fix (' + lbl + ') running...', 'blue');
+  document.getElementById('groq-btn').classList.add('loading');
+  document.getElementById('gemini-btn').classList.add('loading');
+
+  try {
+    let fixed;
+    if (provider === 'groq') {
+      const key = ls(K_GROQ);
+      if (!key) throw new Error('No Groq API key — open Settings to add it');
+      const model = ls(K_MODEL) || 'llama-3.3-70b-versatile';
+      const res = await fetch(GROQ_URL, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model, temperature: 0.1, max_tokens: 1024,
+          messages: [
+            { role: 'system', content: 'You are an ASR transcript corrector.' },
+            { role: 'user', content: buildPrompt(text) }
+          ]
+        })
+      });
+      if (!res.ok) { const e = await res.json().catch(()=>{}); throw new Error((e?.error?.message) || 'Groq error ' + res.status); }
+      const d = await res.json();
+      fixed = d.choices?.[0]?.message?.content?.trim() || text;
+    } else {
+      const key = ls(K_GEMINI);
+      if (!key) throw new Error('No Gemini API key — open Settings to add it');
+      const res = await fetch(GEMINI_URL + '?key=' + key, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: buildPrompt(text) }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 1024 }
+        })
+      });
+      if (!res.ok) { const e = await res.json().catch(()=>{}); throw new Error((e?.error?.message) || 'Gemini error ' + res.status); }
+      const d = await res.json();
+      fixed = d.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || text;
+    }
+    pushUndo();
+    setTranscript(fixed);
+    incUsage();
+    setAction('AI Fix done (' + lbl + ')', 'green');
+  } catch (e) {
+    setAction('Error: ' + e.message, 'red');
+  } finally {
+    aiLoading = false;
+    document.getElementById('groq-btn').classList.remove('loading');
+    document.getElementById('gemini-btn').classList.remove('loading');
+  }
+}
+
+// ── learning ──────────────────────────────────────────────────────────────────
+function learnEdit() {
+  const aiWrote = undoStack[undoStack.length - 1] || '';
+  const userCorrect = getTranscript();
+  if (aiWrote && userCorrect && aiWrote !== userCorrect) {
+    const arr = loadErrors();
+    arr.push({ aiWrote, userCorrect });
+    if (arr.length > 40) arr.splice(0, arr.length - 40);
+    lss(K_ERRORS, JSON.stringify(arr));
+    setAction('AI mistake learned', 'purple');
+  } else {
+    setAction('No edit to learn from', 'amber');
+  }
+}
+
+// ── actions ───────────────────────────────────────────────────────────────────
+function doSubmit() {
+  processed++;
+  document.getElementById('count').textContent = processed;
+  setAction('Submitted', 'green');
+  setTranscript('');
+  undoStack = [];
+  if (document.getElementById('auto-submit').checked) {
+    setAction('Auto-submitted #' + processed, 'green');
+  }
+}
+
+function doInvalid() { setAction('Marked as Invalid', 'red'); setTranscript(''); undoStack = []; }
+function doIssue()   { setAction('Marked as Issue', 'amber'); }
+
+// ── settings ──────────────────────────────────────────────────────────────────
+function openSettings() {
+  document.getElementById('groq-key').value = ls(K_GROQ);
+  document.getElementById('gemini-key').value = ls(K_GEMINI);
+  const m = document.getElementById('groq-model');
+  m.value = ls(K_MODEL) || 'llama-3.3-70b-versatile';
+  document.getElementById('error-count').textContent = loadErrors().length;
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function closeSettings() { document.getElementById('modal-overlay').classList.remove('open'); }
+
+function maybeCloseModal(e) { if (e.target === document.getElementById('modal-overlay')) closeSettings(); }
+
+function saveSettings() {
+  lss(K_GROQ, document.getElementById('groq-key').value.trim());
+  lss(K_GEMINI, document.getElementById('gemini-key').value.trim());
+  lss(K_MODEL, document.getElementById('groq-model').value);
+  const btn = document.getElementById('save-btn');
+  btn.textContent = 'Saved!'; btn.classList.add('saved');
+  setTimeout(() => { btn.textContent = 'Save Settings'; btn.classList.remove('saved'); closeSettings(); }, 800);
+}
+
+function clearLearning() {
+  try { localStorage.removeItem(K_ERRORS); } catch {}
+  document.getElementById('error-count').textContent = 0;
+  setAction('Learning data cleared', 'amber');
+}
+
+// ── init ──────────────────────────────────────────────────────────────────────
+document.getElementById('usage-today').textContent = loadUsage();
+</script>
+</body>
+</html>
